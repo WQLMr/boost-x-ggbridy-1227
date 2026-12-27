@@ -1,25 +1,45 @@
-// A working entry for a make.fun boost-posts bounty (Node 22, standard library only): it copies POSTS.json from the
-// repository root to /output/POSTS.json and exits 0, which is all the program has to do. The entry is the posts
-// themselves: posts of your own on X, all from one account, each quoting or replying directly to a different one of
-// make.fun's newest posts on x.com/makefunai, make.fun or @makefunai and your play code in each one's own words; the
-// house reads POSTS.json from the repository, and their reposts, quotes and likes from X. Nothing this program writes is scored.
+// Boost-X entry program (Node 22, standard library only).
 //
-// The POSTS.json this starter ships holds a placeholder address, so the house refuses it as it stands, before grading.
-// Replace it with your posts' addresses before you submit.
-//
-// Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
+// The real entry is the four quote posts on X named in POSTS.json; this
+// program's only job is to hand that list to the grader. It reads POSTS.json
+// from the repository root, checks it holds 1 to 4 well-formed X post
+// addresses from the one account @ggbridy, and copies the file byte for byte
+// into the output directory. It touches no network and no clock, so two runs
+// write identical bytes. Outside the grader's container, MAKEFUN_BOT_DIR and
+// MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
 //   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const POST_ADDRESS = /^https:\/\/(x|twitter)\.com\/ggbridy\/status\/\d+$/;
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POSTS.json'), join(OUTPUT_DIR, 'POSTS.json'));
-} catch (err) {
-  console.error(`POSTS.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+function fail(message: string): never {
+  console.error(`POSTS.json rejected: ${message}`);
   process.exit(1);
 }
+
+const raw = readFileSync(join(BOT_DIR, 'POSTS.json'), 'utf8');
+let parsed: unknown;
+try {
+  parsed = JSON.parse(raw);
+} catch {
+  fail('not valid JSON');
+}
+const posts = (parsed as { posts?: unknown }).posts;
+if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
+  fail('expected a posts list of 1 to 4 addresses');
+}
+for (const post of posts) {
+  if (typeof post !== 'string' || !POST_ADDRESS.test(post)) {
+    fail(`not an @ggbridy post address: ${String(post)}`);
+  }
+}
+if (new Set(posts).size !== posts.length) {
+  fail('duplicate post addresses');
+}
+
+mkdirSync(OUTPUT_DIR, { recursive: true });
+writeFileSync(join(OUTPUT_DIR, 'POSTS.json'), raw);
